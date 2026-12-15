@@ -38,8 +38,7 @@ export const E=(function combat(){
  }
  function tick(s,raw=[]){
   s.events=[];s.tick++;
-  if(s.phase==='match')return;
-  if(s.phase==='round'){if(--s.phaseTicks<=0)startRound(s);return;}
+  if(s.phase==='match'||s.phase==='round'){for(const p of s.players){if(p.y<G||p.vy<0){p.vy+=.84;p.y=Math.min(G,p.y+p.vy);if(p.y===G)p.vy=0;}p.x=clamp(p.x+p.vx,52,W-52);p.vx*=.82;if(p.hp===0)p.down=Math.max(43,p.down-1);}if(s.phase==='round'&&--s.phaseTicks<=0)startRound(s);return;}
   if(s.phase==='ready'){if(--s.phaseTicks<=0)s.phase='fight';return;}
   // Buffer button presses even during hitstop. The authoritative simulation owns all damage.
   const ins=s.players.map((p,id)=>input(raw[id]));

@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
+test('standalone browser script compiles and contains current engine',()=>{const page=readFileSync('docs/index.html','utf8'),core=readFileSync('engine.js','utf8').replace('export const E=','const E=');assert.ok(page.includes(core));const script=page.match(/<script>([\s\S]*?)<\/script>/)[1];assert.doesNotThrow(()=>new vm.Script(script));});
