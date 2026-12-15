@@ -17,9 +17,9 @@ export const mount=(function visual(E){
  addEventListener('keydown',e=>{if(!active||!['KeyA','KeyD','ArrowLeft','ArrowRight','KeyL','ShiftLeft',...Object.keys(keymap)].includes(e.code))return;e.preventDefault();if(!keys.has(e.code)&&keymap[e.code])pulse(keymap[e.code]);keys.add(e.code);});
  addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',clearInput);document.addEventListener('visibilitychange',()=>{clearInput();last=0;acc=0;});
  for(const b of document.querySelectorAll('[data-control]')){const k=b.dataset.control;let pointer=null;const release=e=>{if(pointer!==e.pointerId)return;pointer=null;b.classList.remove('pressed');if(k==='left'&&held.move<0||k==='right'&&held.move>0)held.move=0;if(k==='block')held.block=false;};b.onpointerdown=e=>{if(pointer!==null||!active)return;e.preventDefault();pointer=e.pointerId;b.setPointerCapture(pointer);b.classList.add('pressed');if(k==='left')held.move=-1;else if(k==='right')held.move=1;else if(k==='block')held.block=true;else pulse(k);};b.onpointerup=b.onpointercancel=b.onlostpointercapture=release;}
- function showGame(){active=true;clearInput();last=0;acc=0;particles=[];trails=[];shake=0;flash=0;$('menu').hidden=true;$('lobby').hidden=true;$('game').hidden=false;unlock();}
+ function showGame(){window.scrollTo(0,0);active=true;clearInput();last=0;acc=0;particles=[];trails=[];shake=0;flash=0;$('menu').hidden=true;$('lobby').hidden=true;$('game').hidden=false;unlock();}
  function startSolo(){leave(false);mode='solo';myId=0;state=E.create(chosen);showGame();}
- $('solo').onclick=startSolo;
+ $('solo').onclick=()=>{startSolo();};
  $('blood').onclick=()=>{blood=!blood;$('blood').textContent='Кровь: '+(blood?'вкл.':'выкл.');};
  $('sound').onclick=()=>{muted=!muted;$('sound').textContent='Звук: '+(muted?'выкл.':'вкл.');if(!muted)unlock();};
  $('fullscreen').onclick=async()=>{try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch{}};
@@ -95,4 +95,5 @@ export const mount=(function visual(E){
  async function command(action){if(!room)return;const g=netGeneration;try{const v=await api('room',{code:room.code,action},room.token);if(g===netGeneration)accept(v);}catch(e){$('lobbyError').textContent=e.message;netError=e.message;}}
  $('create').onclick=()=>enter('');$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(c)){note('Введи код из шести символов');return;}enter(c);};$('launch').onclick=()=>command('start');$('invite').onclick=async()=>{if(!room)return;const u=new URL(location.href);u.searchParams.set('room',room.code);try{if(navigator.share)await navigator.share({title:'4BRO DUEL',url:u.href});else await navigator.clipboard.writeText(u.href);}catch{$('lobbyError').textContent='Код: '+room.code;}};
  const invite=new URL(location.href).searchParams.get('room');if(invite)$('code').value=invite;
+ if(location.hostname.endsWith('.github.io')||location.protocol==='file:'){ $('create').disabled=true;$('join').disabled=true;$('code').disabled=true;$('networkHint').textContent='Тренировка с ботом доступна. Для дуэли по интернету нужен запущенный сервер 4BRO.'; }
 });
