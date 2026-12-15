@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {E} from './engine.js';
+test('all maps have legal spawns and bot movement',()=>{for(let i=0;i<E.maps.length;i++){const s=E.create(i);for(let j=0;j<1440;j++){E.tick(s,Object.fromEntries(s.tanks.map(t=>[t.id,E.bot(s,t)])));assert.ok(s.tanks.every(t=>!E.blocked(t.x,t.y,E.R,s.walls)));}}});
+test('outer boundary and cover reflect a projectile',()=>{const s=E.create();for(const b of [{x:7,y:300,vx:-470},{x:275,y:165,vx:470}]){Object.assign(b,{vy:0,owner:0,age:1,bounces:0});const old=b.vx;assert.ok(E.bulletStep(s,b,E.STEP));assert.equal(b.vx,-old);assert.equal(b.bounces,1);}});
+test('shield absorbs a hit',()=>{const s=E.create();const t=s.tanks[1];t.shield=5;const b={x:t.x-25,y:t.y,vx:470,vy:0,age:1,owner:0,bounces:0};assert.equal(E.bulletStep(s,b,E.STEP),false);assert.equal(t.hp,3);assert.equal(t.shield,0);});
+test('round ends if only one tank survives',()=>{const s=E.create();s.tanks.slice(1).forEach(t=>t.alive=false);E.tick(s);assert.equal(s.finished,true);assert.equal(s.winner,0);});
