@@ -13,8 +13,8 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const spawns=[[90,90],[1110,630],[1110,90],[90,630]];
 function blocked(x,y,r,walls){return x<r||x>W-r||y<r||y>H-r||walls.some(([a,b,w,h])=>Math.hypot(x-clamp(x,a,a+w),y-clamp(y,b,b+h))<r);}
-function create(round=0,count=4){return {round,walls:maps[round%maps.length],theme:themes[round%themes.length],tanks:spawns.slice(0,count).map(([x,y],id)=>({id,x,y,angle:id%2?Math.PI:0,hp:3,shield:0,boost:0,cool:0,alive:true})),bullets:[],items:[],events:[],clock:0,nextItem:5,winner:null,finished:false};}
-function fire(s,t){if(t.cool>0||s.bullets.filter(b=>b.owner===t.id).length>=6)return;const x=t.x+Math.cos(t.angle)*28,y=t.y+Math.sin(t.angle)*28;if(blocked(x,y,5,s.walls))return;t.cool=t.boost>0?.23:.52;s.bullets.push({x,y,vx:Math.cos(t.angle)*470,vy:Math.sin(t.angle)*470,owner:t.id,age:0,bounces:0});s.events.push({type:"fire",x,y});}
+function create(round=0,count=4){return {round,walls:maps[round%maps.length],theme:themes[round%themes.length],tanks:spawns.slice(0,count).map(([x,y],id)=>({id,x,y,angle:id%2?Math.PI:0,hp:3,shield:0,boost:0,cool:0,alive:true})),bullets:[],nextBulletId:0,items:[],events:[],clock:0,nextItem:5,winner:null,finished:false};}
+function fire(s,t){if(t.cool>0||s.bullets.filter(b=>b.owner===t.id).length>=6)return;const x=t.x+Math.cos(t.angle)*28,y=t.y+Math.sin(t.angle)*28;if(blocked(x,y,5,s.walls))return;t.cool=t.boost>0?.23:.52;s.bullets.push({id:s.nextBulletId++,x,y,vx:Math.cos(t.angle)*470,vy:Math.sin(t.angle)*470,owner:t.id,age:0,bounces:0});s.events.push({type:"fire",x,y});}
 function bulletStep(s,b,dt){b.age+=dt;if(b.age>7||b.bounces>=8)return false;const steps=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)*dt/3));for(let i=0;i<steps;i++){const dx=b.vx*dt/steps,dy=b.vy*dt/steps;let bounce=false;
 if(blocked(b.x+dx,b.y,5,s.walls)){b.vx=-b.vx;bounce=true;}else b.x+=dx;
 if(blocked(b.x,b.y+dy,5,s.walls)){b.vy=-b.vy;bounce=true;}else b.y+=dy;

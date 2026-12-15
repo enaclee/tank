@@ -4,7 +4,7 @@ import {performance} from 'node:perf_hooks';
 import {Rooms} from './rooms.js';
 import {E} from './engine.js';
 const rooms=new Rooms(), limits=new Map();
-const assets=new Map([['/','index.html'],['/index.html','index.html'],['/style.css','style.css'],['/engine.js','engine.js'],['/game.js','game.js'],['/online.js','online.js']]);
+const assets=new Map([['/','index.html'],['/index.html','index.html'],['/style.css','style.css'],['/engine.js','engine.js'],['/game.js','game.js'],['/online.js','online.js'],['/interpolation.js','interpolation.js']]);
 const types={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8'};
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 async function body(req){let size=0;const parts=[];for await(const chunk of req){size+=chunk.length;if(size>4096)throw Object.assign(Error('Запрос слишком большой'),{status:413});parts.push(chunk);}try{const v=JSON.parse(Buffer.concat(parts).toString());if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v;}catch{throw Object.assign(Error('Неверный JSON'),{status:400});}}
@@ -22,4 +22,4 @@ let last=performance.now(),acc=0;
 setInterval(()=>{const now=performance.now();acc+=Math.min(.1,(now-last)/1000);last=now;while(acc>=E.STEP){rooms.step();acc-=E.STEP;}},8).unref();
 setInterval(()=>{const now=Date.now();for(const [k,v] of limits)if(v.until<now)limits.delete(k);},30000).unref();
 server.requestTimeout=10000;server.headersTimeout=5000;
-server.listen(Number(process.env.PORT)||8000,'0.0.0.0',()=>console.log('4BRO server listening on '+server.address().port));
+server.listen(process.env.PORT===undefined?8000:Number(process.env.PORT),'0.0.0.0',()=>console.log('4BRO server listening on '+server.address().port));
