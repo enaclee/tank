@@ -45,7 +45,7 @@ export const E=(function combat(){
   for(const p of s.players){const i=ins[p.id];const key=i.heavy?'heavy':i.special?'special':i.light?'light':null;if(key&&p.hp>0&&!p.down&&!p.stun)p.buffer={key,until:s.tick+11};}
   if(s.hitstop>0){s.hitstop--;return;}
   s.clock--;
-  const w=get(s.weapon),intents=[];
+  const w=get(s.weapon),intents=[],oldX=s.players.map(p=>p.x);
   for(const p of s.players){
    const q=s.players[1-p.id],i=ins[p.id],ground=p.y>=G-.01;
    if(p.buffer&&p.buffer.until<s.tick)p.buffer=null;
@@ -70,12 +70,25 @@ export const E=(function combat(){
    else if(p.down||p.stun)p.vx*=ground?.84:.97;
    else if(p.attack)p.vx*=.78;
    else if(p.block)p.vx*=.62;
-   else {const target=i.move*w.speed*(ground?1:.75);p.vx+=(target-p.vx)*.31;}
+   else {const target=i.move*w.speed*(ground?1:.75);p.vx=ground&&Math.abs(i.move)<.06?0:p.vx+(target-p.vx)*.40;}
    p.x=clamp(p.x+p.vx,52,W-52);
    if(!ground||p.vy<0){p.airTicks++;p.vy+=.84;p.y+=p.vy;if(p.y>=G){p.y=G;p.vy=0;p.jumpFlip=false;p.airTicks=0;}}
    if(p.y>=G-.01&&!p.down&&!p.stun&&!p.dash&&!p.attack)p.walk+=Math.abs(p.vx);
   }
-  const [a,b]=s.players;const gap=Math.abs(a.x-b.x);if(gap<54&&Math.abs(a.y-b.y)<95){const sign=a.x<=b.x?1:-1;const push=(54-gap)/2;a.x=clamp(a.x-sign*push,52,W-52);b.x=clamp(b.x+sign*push,52,W-52);if(Math.abs(a.x-b.x)<54){if(a.x===52||a.x===W-52)b.x=clamp(a.x+sign*54,52,W-52);else a.x=clamp(b.x-sign*54,52,W-52);}}
+  const [a,b]=s.players;const minGap=72;
+  if(Math.abs(a.y-b.y)<95){
+   const left=oldX[0]<=oldX[1]?a:b,right=left===a?b:a;
+   let overlap=minGap-(right.x-left.x);
+   if(overlap>0){
+    // Stop the approaching fighter, not the stationary opponent. Knockback remains physical.
+    const advanceL=Math.max(0,left.x-oldX[left.id]),advanceR=Math.max(0,oldX[right.id]-right.x),total=advanceL+advanceR;
+    const share=total>0?advanceL/total:.5;
+    left.x=clamp(left.x-overlap*share,52,W-52);right.x=clamp(right.x+overlap*(1-share),52,W-52);
+    overlap=minGap-(right.x-left.x);
+    if(overlap>0){const d=Math.min(overlap,left.x-52);left.x-=d;right.x=Math.min(W-52,right.x+overlap-d);}
+    if(left.vx>0)left.vx=0;if(right.vx<0)right.vx=0;
+   }
+  }
   // Collect melee hits before applying them so equal-time strikes can trade.
   for(const h of intents)impact(s,h.from,h.to,h.a,h.dir);
   s.projectiles=s.projectiles.filter(p=>{p.life--;const old=p.x;p.x+=p.vx;const q=s.players[1-p.owner];if(q.hp>0&&Math.abs(q.y-87-p.y)<65&&q.x>=Math.min(old,p.x)-35&&q.x<=Math.max(old,p.x)+35){impact(s,s.players[p.owner],q,p.attack,Math.sign(p.vx));return false;}return p.life>0&&p.x>0&&p.x<W;});
