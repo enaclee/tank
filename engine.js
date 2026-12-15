@@ -18,7 +18,7 @@ export const E=(function combat(){
  {id:'frost',cat:'Магия',name:'Лёд',shape:'frost',speed:5,desc:'Ледяные волны и дальние снаряды',light:A('cast',13,5,18,10,152,21,10,4),heavy:A('blast',24,6,30,24,178,47,25,16),special:A('orb',24,1,31,19,0,35,25,12)}
  ];
  const get=id=>weapons.find(w=>w.id===id)||weapons[0];
- function fighter(id){return {id,x:id?960:320,y:G,vx:0,vy:0,face:id?-1:1,hp:HP,stamina:100,guard:100,block:false,blockAge:0,guardDelay:0,stun:0,down:0,dash:0,dashDir:0,jumpFlip:false,attack:null,walk:0,combo:0,lastHit:-999,buffer:null};}
+ function fighter(id){return {id,x:id?960:320,y:G,vx:0,vy:0,face:id?-1:1,hp:HP,stamina:100,guard:100,block:false,blockAge:0,guardDelay:0,stun:0,down:0,dash:0,dashDir:0,jumpFlip:false,airTicks:0,spin:0,fall:0,fallDir:0,attack:null,walk:0,combo:0,lastHit:-999,buffer:null};}
  function create(id='boxing'){return {weapon:get(id).id,players:[fighter(0),fighter(1)],round:1,wins:[0,0],phase:'ready',phaseTicks:75,clock:120*FPS,tick:0,projectiles:[],nextProjectile:0,events:[],winner:null,roundWinner:null,hitstop:0};}
  function input(i={}){return {move:Number.isFinite(i.move)?clamp(i.move,-1,1):0,block:i.block===true,jump:i.jump===true,dash:i.dash===true,light:i.light===true,heavy:i.heavy===true,special:i.special===true};}
  function event(s,type,p,extra={}){s.events.push({type,x:p.x,y:p.y-92,id:p.id,...extra});}
@@ -33,12 +33,12 @@ export const E=(function combat(){
   if(broken){to.guard=0;to.guardDelay=120;to.block=false;event(s,'break',to,{dir});}
   const chain=s.tick-from.lastHit<70?from.combo+1:1;from.combo=chain;from.lastHit=s.tick;
   const dmg=Math.max(3,Math.round(a.d*Math.max(.65,1-(chain-1)*.09)));to.hp=Math.max(0,to.hp-dmg);to.attack=null;to.buffer=null;to.stun=broken?36:a.k>=14?27:17;to.vx=dir*a.k;
-  if(a.k>=14||broken||to.hp===0){to.down=to.hp===0?100:43;to.vy=-Math.min(14,5+a.k*.36);to.block=false;}
+  if(a.k>=14||broken||to.hp===0){to.down=to.hp===0?100:43;to.fall=0;to.fallDir=dir;to.vy=-Math.min(14,5+a.k*.36);to.block=false;}
   event(s,'hit',to,{dir,damage:dmg,heavy:a.k>=14||broken,combo:chain});s.hitstop=Math.max(s.hitstop,a.k>=14?7:4);
  }
  function tick(s,raw=[]){
   s.events=[];s.tick++;
-  if(s.phase==='match'||s.phase==='round'){for(const p of s.players){if(p.y<G||p.vy<0){p.vy+=.84;p.y=Math.min(G,p.y+p.vy);if(p.y===G)p.vy=0;}p.x=clamp(p.x+p.vx,52,W-52);p.vx*=.82;if(p.hp===0)p.down=Math.max(43,p.down-1);}if(s.phase==='round'&&--s.phaseTicks<=0)startRound(s);return;}
+  if(s.phase==='match'||s.phase==='round'){for(const p of s.players){if(p.y<G||p.vy<0){p.vy+=.84;p.y=Math.min(G,p.y+p.vy);if(p.y===G)p.vy=0;}p.x=clamp(p.x+p.vx,52,W-52);p.vx*=.82;if(p.hp===0){p.down=Math.max(43,p.down-1);p.fall=Math.min(43,p.fall+1);}}if(s.phase==='round'&&--s.phaseTicks<=0)startRound(s);return;}
   if(s.phase==='ready'){if(--s.phaseTicks<=0)s.phase='fight';return;}
   // Buffer button presses even during hitstop. The authoritative simulation owns all damage.
   const ins=s.players.map((p,id)=>input(raw[id]));
@@ -52,14 +52,14 @@ export const E=(function combat(){
    if(p.guardDelay>0)p.guardDelay--;else if(!p.block)p.guard=clamp(p.guard+.43,0,100);
    p.stamina=clamp(p.stamina+(!p.attack&&!p.dash&&!p.block?.39:.10),0,100);
    if(p.stun>0)p.stun--;
-   if(p.down>0)p.down--;
+   if(p.down>0){p.down--;p.fall=Math.min(43,p.fall+1);}else p.fall=0;
    if(p.dash>0)p.dash--;
    const free=!p.attack&&!p.stun&&!p.down&&!p.dash&&p.hp>0;
    if(free)p.face=q.x>=p.x?1:-1;
    const was=p.block;p.block=free&&i.block&&ground&&p.guard>0;if(p.block)p.blockAge=was?p.blockAge+1:1;else p.blockAge=0;
    if(free&&!p.block){
     if(i.dash&&ground&&p.stamina>=18){p.stamina-=18;p.dash=12;p.dashDir=i.move?Math.sign(i.move):p.face;p.vx=p.dashDir*15;event(s,'dash',p,{dir:p.dashDir});}
-    else if(i.jump&&ground&&p.stamina>=8){p.stamina-=8;p.vy=-17;p.y-=1;p.jumpFlip=Math.abs(i.move)>.1;event(s,'jump',p);}
+    else if(i.jump&&ground&&p.stamina>=8){p.stamina-=8;p.vy=-17;p.y-=1;p.airTicks=0;p.spin=(Math.sign(i.move)||p.face)*p.face;p.jumpFlip=Math.abs(i.move)>.1;event(s,'jump',p);}
     if(!p.dash&&p.buffer){const a=w[p.buffer.key];if(p.stamina>=a.s){p.stamina-=a.s;p.attack={key:p.buffer.key,t:0,done:false,dir:p.face};p.buffer=null;event(s,'swing',p,{kind:a.kind});}}
    }
    if(p.attack){const a=w[p.attack.key],at=p.attack;at.t++;if(at.t>=a.w&&at.t<a.w+a.a&&!at.done){
@@ -72,8 +72,8 @@ export const E=(function combat(){
    else if(p.block)p.vx*=.62;
    else {const target=i.move*w.speed*(ground?1:.75);p.vx+=(target-p.vx)*.31;}
    p.x=clamp(p.x+p.vx,52,W-52);
-   if(!ground||p.vy<0){p.vy+=.84;p.y+=p.vy;if(p.y>=G){p.y=G;p.vy=0;p.jumpFlip=false;}}
-   p.walk+=Math.abs(p.vx)*.038;
+   if(!ground||p.vy<0){p.airTicks++;p.vy+=.84;p.y+=p.vy;if(p.y>=G){p.y=G;p.vy=0;p.jumpFlip=false;p.airTicks=0;}}
+   if(p.y>=G-.01&&!p.down&&!p.stun&&!p.dash&&!p.attack)p.walk+=Math.abs(p.vx);
   }
   const [a,b]=s.players;const gap=Math.abs(a.x-b.x);if(gap<54&&Math.abs(a.y-b.y)<95){const sign=a.x<=b.x?1:-1;const push=(54-gap)/2;a.x=clamp(a.x-sign*push,52,W-52);b.x=clamp(b.x+sign*push,52,W-52);if(Math.abs(a.x-b.x)<54){if(a.x===52||a.x===W-52)b.x=clamp(a.x+sign*54,52,W-52);else a.x=clamp(b.x-sign*54,52,W-52);}}
   // Collect melee hits before applying them so equal-time strikes can trade.
@@ -84,7 +84,7 @@ export const E=(function combat(){
  function bot(s,id=1,level=1){
   const p=s.players[id],q=s.players[1-id],w=get(s.weapon),dist=Math.abs(q.x-p.x),dir=Math.sign(q.x-p.x)||p.face;
   if(s.phase!=='fight'||p.down||p.stun)return {};
-  const wait=[16,10,6][level]??10,qa=q.attack,threat=qa&&qa.dir===-dir&&dist<w[qa.key].l+32&&qa.t>=Math.min(wait,w[qa.key].w-1)&&qa.t<w[qa.key].w+w[qa.key].a;
+  const wait=[24,13,7][level]??13,qa=q.attack,threat=qa&&qa.dir===-dir&&dist<w[qa.key].l+32&&qa.t>=wait&&qa.t<w[qa.key].w+w[qa.key].a;
   if(threat&&p.guard>15&&p.stamina>10&&!p.attack){if(p.guard<w[qa.key].g&&p.stamina>=18&&s.tick%4===0)return {move:-dir,dash:true};return {block:true};}
   if(p.attack||p.dash)return {};
   const desired=w.light.l-13;

@@ -12,8 +12,10 @@ test('browser script initializes, selects weapon and renders bot match frames in
  const ctx=new Proxy({}, {get(target,k){return target[k]??(k==='createLinearGradient'||k==='createRadialGradient'?()=>gradient:noop);}});
  ids.get('scene').getContext=()=>ctx;
  let callback;const listeners={};const document={hidden:false,getElementById:id=>ids.get(id),createElement:elem,querySelectorAll:s=>s==='[data-control]'?buttons:[],addEventListener:noop};
- const sandbox={document,window:{scrollTo:noop},location:{href:'https://enaclee.github.io/tank/',hostname:'enaclee.github.io',protocol:'https:'},URL,Math,performance:{now:()=>0},requestAnimationFrame:cb=>callback=cb,addEventListener:(k,fn)=>listeners[k]=fn,console};
+ const sandbox={document,window:{scrollTo:noop},location:{href:'https://enaclee.github.io/tank/',hostname:'enaclee.github.io',protocol:'https:'},URL,Math,clearInterval:noop,clearTimeout:noop,setInterval:noop,setTimeout:noop,performance:{now:()=>0},requestAnimationFrame:cb=>callback=cb,addEventListener:(k,fn)=>listeners[k]=fn,console};
  vm.runInNewContext(script,sandbox);assert.equal(typeof ids.get('solo').onclick,'function');assert.equal(ids.get('create').disabled,true);ids.get('solo').onclick();assert.equal(ids.get('game').hidden,false);assert.equal(ids.get('menu').hidden,true);
  for(let i=1;i<=180;i++)callback(i*1000/60);assert.equal(ids.get('name0').textContent,'ТЫ');assert.equal(ids.get('name1').textContent,'БОТ');assert.match(ids.get('hp0').style.width,/%$/);
  listeners.keydown({code:'KeyD',preventDefault:noop});for(let i=181;i<=250;i++)callback(i*1000/60);listeners.keyup({code:'KeyD'});ids.get('exit').onclick();assert.equal(ids.get('menu').hidden,false);
 });
+
+test('landscape fallback and adaptive rendering shipped in both entrypoints',()=>{const page=readFileSync('index.html','utf8');assert.match(page,/rotate\(90deg\)/);assert.match(page,/orientation\?\.lock\?\.\('landscape'\)/);assert.match(page,/function visualState\(/);assert.match(page,/function ik\(/);});
