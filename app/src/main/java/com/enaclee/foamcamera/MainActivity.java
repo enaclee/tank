@@ -1,6 +1,7 @@
 package com.enaclee.foamcamera;
 import android.app.*;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.ConnectivityManager;
@@ -31,7 +32,8 @@ public final class MainActivity extends Activity {
  private EditText url,user,pass,cameraName; private TextView status, cameraLabel;
  private Spinner method; private Button previous,next,saveCamera,chooseCamera,quickConnect;
  private CheckBox rememberCredential;
- private Button onvifMedia; private boolean resolvingMedia;
+ private Button onvifMedia, importCameras; private boolean resolvingMedia, importingCameras;
+ private static final int IMPORT_CAMERAS=71;
  private final ArrayList<Camera> cameras=new ArrayList<>(); private int selected=-1, liveCamera=-1, session=0; private boolean archivePlayback, connecting;
  private VLCVideoLayout video;
  private static final String[] METHODS={"RTSP / TCP","RTSP / UDP","HTTP(S) / HLS / MJPEG","HTTPS / видеошлюз NVR"};
@@ -66,6 +68,7 @@ public final class MainActivity extends Activity {
   settingsPanel=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);settingsPanel.addView(controls);root.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));settingsToggle.setText("Настройки подключения ▴");
   find=button(controls,"Найти ONVIF в Wi-Fi",()->new AlertDialog.Builder(this).setTitle("Разрешённая сеть").setMessage("Выполнить стандартный локальный поиск ONVIF с разрешения администратора?").setNegativeButton("Отмена",null).setPositiveButton("Поиск",(d,w)->discover()).show());
   chooseCamera=button(controls,"Список камер",()->choose());
+  importCameras=button(controls,"Импорт списка камер (JSON)",()->openInventory());
   onvifMedia=button(controls,"ONVIF: получить видеопрофиль",()->mediaDialog());
   quickConnect=button(controls,"Подключить последнюю сохранённую камеру",()->connectLast());
   button(controls,"Удалённый доступ / VPN",()->remoteHelp());
@@ -108,6 +111,35 @@ public final class MainActivity extends Activity {
     default:break;
    }refresh();
   }));
+ }
+ private void openInventory(){
+  if(importingCameras||recording||pending||connecting||resolvingMedia)return;
+  Intent in=new Intent(Intent.ACTION_OPEN_DOCUMENT);in.addCategory(Intent.CATEGORY_OPENABLE);in.setType("application/json");
+  try{startActivityForResult(in,IMPORT_CAMERAS);}catch(ActivityNotFoundException e){say("На устройстве нет приложения выбора файлов");}
+ }
+ private void readInventory(Uri source){
+  if(source==null||importingCameras||closed)return;
+  importingCameras=true;refresh();say("Чтение списка камер…");
+  io.execute(()->{
+   try(InputStream in=getContentResolver().openInputStream(source)){
+    if(in==null)throw new IOException("No input");
+    List<CameraInventory.Entry> entries=CameraInventory.parse(in);
+    runOnUiThread(()->{
+     importingCameras=false;if(closed||!active)return;refresh();
+     if(entries.isEmpty()){say("Список пуст");return;}
+     StringBuilder names=new StringBuilder();for(int i=0;i<Math.min(8,entries.size());i++)names.append(entries.get(i).name).append("\n");
+     if(entries.size()>8)names.append("…\n");
+     new AlertDialog.Builder(this).setTitle("Импорт камер: "+entries.size()).setMessage(names+"\nПодтвердите, что список предоставлен администратором и содержит разрешённые камеры. Подключение автоматически не запускается.").setNegativeButton("Отмена",null).setPositiveButton("Добавить",(d,k)->mergeInventory(entries)).show();
+    });
+   }catch(Exception e){runOnUiThread(()->{importingCameras=false;if(!closed&&active){say("Ошибка списка: проверьте JSON, типы потоков и отсутствие паролей в адресах");refresh();}});}
+  });
+ }
+ private void mergeInventory(List<CameraInventory.Entry> entries){
+  if(closed||!active||recording||pending||connecting||resolvingMedia)return;
+  HashSet<String> known=new HashSet<>();for(Camera c:cameras)known.add(c.address);
+  int added=0;
+  for(CameraInventory.Entry e:entries){if(cameras.size()>=256)break;if(known.add(e.address)){cameras.add(new Camera(e.name,e.address,e.method));added++;}}
+  boolean ok=persistProfiles();say(ok?"Добавлено камер: "+added+"; всего: "+cameras.size():"Не удалось сохранить список; камеры доступны в текущем сеансе");refresh();
  }
  private void mediaDialog(){
   if(resolvingMedia||recording||pending||connecting)return;
@@ -210,8 +242,8 @@ public final class MainActivity extends Activity {
  private EditText field(LinearLayout l,String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setSaveEnabled(false);l.addView(e);return e;}
  private void say(String s){status.setText(s);}
  private void refresh(){
-  connect.setEnabled(vlc!=null&&!recording&&!pending&&!connecting&&!resolvingMedia);stop.setEnabled(player!=null);
-  boolean change=!recording&&!pending&&!connecting&&!resolvingMedia;onvifMedia.setEnabled(change);previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);quickConnect.setEnabled(change&&!cameras.isEmpty());rememberCredential.setEnabled(change);
+  connect.setEnabled(vlc!=null&&!recording&&!pending&&!connecting&&!resolvingMedia&&!importingCameras);stop.setEnabled(player!=null);
+  boolean change=!recording&&!pending&&!connecting&&!resolvingMedia&&!importingCameras;onvifMedia.setEnabled(change);importCameras.setEnabled(change);previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);quickConnect.setEnabled(change&&!cameras.isEmpty());rememberCredential.setEnabled(change);
   record.setEnabled(player!=null&&playing&&!pending&&!archivePlayback);record.setText(pending?"Запись: ожидание":recording?"■ Остановить запись":"● Запись");
   url.setEnabled(change);user.setEnabled(change);pass.setEnabled(change);cameraName.setEnabled(change);
   archive.setEnabled(!recording&&!pending&&!exporting);
@@ -220,7 +252,7 @@ public final class MainActivity extends Activity {
   find.setEnabled(false);say("Поиск ONVIF…");
   io.execute(()->{
    try{List<String> items=Discovery.find(this);runOnUiThread(()->{
-    if(closed||!active)return;find.setEnabled(true);say("ONVIF: "+items.size());
+    if(closed||!active)return;find.setEnabled(true);say(items.isEmpty()?"ONVIF: нет ответов. Проверьте сеть или импортируйте список администратора.":"ONVIF: "+items.size());
     if(!items.isEmpty())new AlertDialog.Builder(this).setTitle("Служебные адреса ONVIF (не RTSP)").setItems(items.toArray(new String[0]),(d,n)->new AlertDialog.Builder(this).setMessage(items.get(n)+"\nЗапросите соответствующий RTSP-адрес у администратора.").setPositiveButton("OK",null).show()).setNegativeButton("Закрыть",null).show();
    });}catch(Exception ex){runOnUiThread(()->{if(!closed){find.setEnabled(true);say("Поиск не выполнен");}});}
   });
@@ -282,6 +314,7 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==IMPORT_CAMERAS){if(result==RESULT_OK&&data!=null)readInventory(data.getData());return;}
   if(request!=50)return;File file=exportFile;exportFile=null;
   if(result!=RESULT_OK||data==null||data.getData()==null||file==null)return;
   Uri dest=data.getData();exporting=true;refresh();
