@@ -3,6 +3,10 @@ import android.app.*;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.WindowManager;
@@ -24,7 +28,8 @@ public final class MainActivity extends Activity {
  private Spinner method; private Button previous,next,saveCamera,chooseCamera;
  private final ArrayList<Camera> cameras=new ArrayList<>(); private int selected=-1, liveCamera=-1, session=0; private boolean archivePlayback, connecting;
  private VLCVideoLayout video;
- private static final String[] METHODS={"RTSP / TCP","RTSP / UDP","HTTP(S) / HLS / MJPEG"};
+ private static final String[] METHODS={"RTSP / TCP","RTSP / UDP","HTTP(S) / HLS / MJPEG","HTTPS / видеошлюз NVR"};
+ private TextView networkState;
  private static final class Camera { String name,address,user="",password=""; int method; Camera(String n,String a,int m){name=n;address=a;method=m;} }
  private Button find,connect,record,stop,archive;
  private boolean playing,recording,pending,active,closed,exporting;
@@ -35,6 +40,7 @@ public final class MainActivity extends Activity {
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(16,12,16,12);root.setBackgroundColor(Color.rgb(15,17,20));
   TextView title=new TextView(this);title.setText("Foam Camera");title.setTextSize(24);root.addView(title);
   status=new TextView(this);status.setText("Подключите разрешённый видеопоток");root.addView(status);
+  networkState=new TextView(this);networkState.setTextSize(12);root.addView(networkState);
   cameraLabel=new TextView(this);cameraLabel.setText("Камера не выбрана");cameraLabel.setGravity(Gravity.CENTER);root.addView(cameraLabel);
   FrameLayout frame=new FrameLayout(this);video=new VLCVideoLayout(this);frame.addView(video,new FrameLayout.LayoutParams(-1,-1));
   previous=new Button(this);previous.setText("‹");previous.setContentDescription("Предыдущая камера");previous.setOnClickListener(v->move(-1));
@@ -48,6 +54,7 @@ public final class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(1);scroll.addView(controls);root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
   find=button(controls,"Найти ONVIF в Wi-Fi",()->new AlertDialog.Builder(this).setTitle("Разрешённая сеть").setMessage("Выполнить стандартный локальный поиск ONVIF с разрешения администратора?").setNegativeButton("Отмена",null).setPositiveButton("Поиск",(d,w)->discover()).show());
   chooseCamera=button(controls,"Список камер",()->choose());
+  button(controls,"Удалённый доступ / VPN",()->remoteHelp());
   cameraName=field(controls,"Название камеры / участка",InputType.TYPE_CLASS_TEXT);
   method=new Spinner(this);ArrayAdapter<String> methods=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,METHODS);methods.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);method.setAdapter(methods);controls.addView(method);
   url=field(controls,"Адрес видеопотока от администратора",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
@@ -85,8 +92,24 @@ public final class MainActivity extends Activity {
    }refresh();
   }));
  }
+ private void updateNetwork(){
+  if(networkState==null)return;
+  ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+  Network n=cm.getActiveNetwork();NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
+  boolean vpn=c!=null&&c.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+  String transport=c==null?"Нет активной сети":vpn?"VPN активен":c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi":c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?"Мобильная сеть":"Другая сеть";
+  networkState.setText("Сеть: "+transport+" • доступность камер не проверена");
+ }
+ private void remoteHelp(){
+  updateNetwork();
+  new AlertDialog.Builder(this).setTitle("Удалённый доступ")
+   .setMessage("Варианты: корпоративный VPN и выданный RTSP-адрес; либо HTTPS-ссылка на видеопоток регистратора/шлюза. VPN настраивает администратор. Наличие VPN не подтверждает доступ к камерам. Не открывайте порты видеонаблюдения в интернет. Видеошлюз должен выдавать HLS или другой поддерживаемый медиапоток, не страницу входа.")
+   .setPositiveButton("Настройки VPN",(d,w)->{try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}catch(Exception e){say("Откройте настройки VPN вручную");}})
+   .setNeutralButton("HTTPS-шлюз",(d,w)->{if(!recording&&!pending&&!connecting){method.setSelection(3);url.requestFocus();}})
+   .setNegativeButton("Закрыть",null).show();
+ }
  private void loadProfiles(){
-  try{JSONArray a=new JSONArray(getPreferences(MODE_PRIVATE).getString("cameras","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);cameras.add(new Camera(o.getString("name"),o.getString("address"),Math.max(0,Math.min(2,o.getInt("method")))));}}catch(Exception ignored){}
+  try{JSONArray a=new JSONArray(getPreferences(MODE_PRIVATE).getString("cameras","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);cameras.add(new Camera(o.getString("name"),o.getString("address"),Math.max(0,Math.min(METHODS.length-1,o.getInt("method")))));}}catch(Exception ignored){}
  }
  private void persistProfiles(){
   try{JSONArray a=new JSONArray();for(Camera c:cameras){URI u=new URI(c.address);if(u.getRawQuery()!=null||u.getRawUserInfo()!=null)continue;JSONObject o=new JSONObject();o.put("name",c.name);o.put("address",c.address);o.put("method",c.method);a.put(o);}getPreferences(MODE_PRIVATE).edit().putString("cameras",a.toString()).apply();}catch(Exception ignored){}
@@ -94,7 +117,7 @@ public final class MainActivity extends Activity {
  private URI validateAddress()throws Exception{
   URI u=new URI(url.getText().toString().trim());String scheme=u.getScheme();int m=method.getSelectedItemPosition();
   if(scheme==null||u.getHost()==null||u.getRawUserInfo()!=null||u.getRawFragment()!=null)throw new IllegalArgumentException();
-  if(m==2? !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)):!("rtsp".equalsIgnoreCase(scheme)||"rtsps".equalsIgnoreCase(scheme)))throw new IllegalArgumentException();
+  if(m==3? !"https".equalsIgnoreCase(scheme):m==2? !("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme)):!("rtsp".equalsIgnoreCase(scheme)||"rtsps".equalsIgnoreCase(scheme)))throw new IllegalArgumentException();
   return u;
  }
  private void saveProfile(){
@@ -141,6 +164,7 @@ public final class MainActivity extends Activity {
   if(player==null||pending||recording||connecting)return;
   try{
    URI u=validateAddress();
+   updateNetwork();
    String name=user.getText().toString();String pw=pass.getText().toString();
    if(name.isEmpty()&&!pw.isEmpty())throw new IllegalArgumentException();
    String address=u.toASCIIString();
@@ -200,7 +224,8 @@ public final class MainActivity extends Activity {
    if(out==null)throw new IOException();byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);out.flush();ok=true;
   }catch(Exception ignored){}boolean success=ok;runOnUiThread(()->{if(!closed){exporting=false;say(success?"Запись экспортирована":"Ошибка экспорта, оригинал сохранён");refresh();}});});
  }
- @Override protected void onStart(){super.onStart();active=true;if(find!=null)find.setEnabled(true);}
+ @Override protected void onStart(){super.onStart();active=true;if(find!=null)find.setEnabled(true);updateNetwork();}
+ @Override protected void onResume(){super.onResume();updateNetwork();}
  @Override protected void onStop(){active=false;stopStream();super.onStop();}
  @Override protected void onDestroy(){closed=true;io.shutdownNow();if(player!=null){player.setEventListener(null);player.detachViews();player.release();}if(vlc!=null)vlc.release();super.onDestroy();}
 }

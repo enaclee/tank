@@ -1,4 +1,15 @@
-# Foam Camera 0.2.0
+# Foam Camera 0.3.0
 Authorized Android camera viewer. Local ONVIF discovery returns service endpoints; ask administrator for the stream URL. Select RTSP/TCP, RTSP/UDP, or administrator-provided HTTP(S) HLS/MJPEG stream. Save cameras, navigate using side arrows, start/stop recording below video, play/export local history. No port scanning, credential guessing, audio recording or cloud upload. Passwords are session-only. URLs with query strings stay in memory; use non-secret URLs for persistent profiles. Camera switching is blocked during recording. On leaving app recording stops. Use approved VPN for remote access. Live-stream support and native recording must be tested on devices; HTTP/MJPEG recording may be unsupported. ONVIF discovery is not GetStreamUri automation. Use official recorder archive for original evidence.
 Build: Actions → Android debug APK → foam-camera-debug.
 References: https://github.com/videolan/vlc-android ; https://www.onvif.org/profiles/profile-s/
+
+## Remote access
+Use an administrator-issued VPN profile via Android VPN settings, or an administrator-issued HTTPS media URL from a protected NVR or media gateway. Network indicator shows Android's active network only, not reachability or authorization. The HTTPS gateway option uses existing LibVLC HTTP playback; it does not provision a server or implement WebRTC. Do not expose camera ports publicly, install unauthorized gateways, or copy employee recordings outside approved storage. Confirm retention and access rules with the employer.
+
+Upstream references:
+- https://github.com/videolan/vlc-android
+- https://github.com/WireGuard/wireguard-android
+- https://github.com/AlexxIT/go2rtc
+- https://github.com/bluenviron/mediamtx
+
+The server projects are design references, not bundled dependencies. Remote access requires a configured corporate service. No camera model or network configuration is assumed.
