@@ -8,6 +8,10 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.provider.Settings;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
 import android.text.InputType;
 import android.view.WindowManager;
 import android.view.Gravity;
@@ -30,6 +34,11 @@ public final class MainActivity extends Activity {
  private VLCVideoLayout video;
  private static final String[] METHODS={"RTSP / TCP","RTSP / UDP","HTTP(S) / HLS / MJPEG","HTTPS / видеошлюз NVR"};
  private TextView networkState;
+ private ScrollView settingsPanel; private Button settingsToggle;
+ private final Handler main=new Handler(Looper.getMainLooper());
+ private long recordStarted; private File activeRecordingDir;
+ private int playingMethod;
+ private final Runnable monitor=new Runnable(){public void run(){if(closed||!active)return;if(recording){long sec=(SystemClock.elapsedRealtime()-recordStarted)/1000;record.setText(String.format(Locale.US,"■ %02d:%02d",sec/60,sec%60));if(activeRecordingDir!=null&&activeRecordingDir.getUsableSpace()<128L*1024*1024){toggleRecord();say("Мало свободного места: завершаем запись");}}main.postDelayed(this,1000);}};
  private static final class Camera { String name,address,user="",password=""; int method; Camera(String n,String a,int m){name=n;address=a;method=m;} }
  private Button find,connect,record,stop,archive;
  private boolean playing,recording,pending,active,closed,exporting;
@@ -45,13 +54,14 @@ public final class MainActivity extends Activity {
   FrameLayout frame=new FrameLayout(this);video=new VLCVideoLayout(this);frame.addView(video,new FrameLayout.LayoutParams(-1,-1));
   previous=new Button(this);previous.setText("‹");previous.setContentDescription("Предыдущая камера");previous.setOnClickListener(v->move(-1));
   next=new Button(this);next.setText("›");next.setContentDescription("Следующая камера");next.setOnClickListener(v->move(1));
-  int w=(int)(48*getResources().getDisplayMetrics().density);
-  frame.addView(previous,new FrameLayout.LayoutParams(w,-2,Gravity.START|Gravity.CENTER_VERTICAL));frame.addView(next,new FrameLayout.LayoutParams(w,-2,Gravity.END|Gravity.CENTER_VERTICAL));
+  int arrowWidth=(int)(48*getResources().getDisplayMetrics().density);
+  frame.addView(previous,new FrameLayout.LayoutParams(arrowWidth,-2,Gravity.START|Gravity.CENTER_VERTICAL));frame.addView(next,new FrameLayout.LayoutParams(arrowWidth,-2,Gravity.END|Gravity.CENTER_VERTICAL));
   root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(0);root.addView(bottom);
   record=new Button(this);record.setAllCaps(false);record.setText("● Запись");record.setOnClickListener(v->toggleRecord());bottom.addView(record,new LinearLayout.LayoutParams(0,-2,1));
   archive=new Button(this);archive.setAllCaps(false);archive.setText("История");archive.setOnClickListener(v->showArchive());bottom.addView(archive,new LinearLayout.LayoutParams(0,-2,1));
-  ScrollView scroll=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(1);scroll.addView(controls);root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+  settingsToggle=button(root,"Настройки подключения ▾",()->{boolean show=settingsPanel.getVisibility()!=View.VISIBLE;settingsPanel.setVisibility(show?View.VISIBLE:View.GONE);settingsToggle.setText(show?"Настройки подключения ▴":"Настройки подключения ▾");});
+  settingsPanel=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(1);settingsPanel.addView(controls);root.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));settingsToggle.setText("Настройки подключения ▴");
   find=button(controls,"Найти ONVIF в Wi-Fi",()->new AlertDialog.Builder(this).setTitle("Разрешённая сеть").setMessage("Выполнить стандартный локальный поиск ONVIF с разрешения администратора?").setNegativeButton("Отмена",null).setPositiveButton("Поиск",(d,w)->discover()).show());
   chooseCamera=button(controls,"Список камер",()->choose());
   button(controls,"Удалённый доступ / VPN",()->remoteHelp());
@@ -67,26 +77,28 @@ public final class MainActivity extends Activity {
   setContentView(root);
   try{
    vlc=new LibVLC(this,new ArrayList<>(Arrays.asList("--network-caching=400","--no-audio")));
-   newPlayer();
+   
   }catch(RuntimeException|LinkageError ex){say("Ошибка видеодвижка");}
   refresh();
  }
+ private void releasePlayer(){
+  session++;if(player==null)return;MediaPlayer old=player;player=null;old.setEventListener(null);try{old.stop();}finally{try{old.detachViews();}finally{old.release();}}
+ }
  private void newPlayer(){
-  int token=++session;
-  if(player!=null){player.setEventListener(null);player.stop();player.detachViews();player.release();player=null;}
+  releasePlayer();int token=++session;
   player=new MediaPlayer(vlc);player.attachViews(video,null,false,false);
   player.setEventListener(e->runOnUiThread(()->{
-   if(closed||session!=token)return;
+   if(closed||!active||session!=token)return;
    switch(e.type){
     case MediaPlayer.Event.Playing:
-     playing=true;connecting=false;say(archivePlayback?"Просмотр записи":"Подключено: "+METHODS[method.getSelectedItemPosition()]);break;
+     playing=true;connecting=false;say(archivePlayback?"Просмотр записи":"Подключено: "+METHODS[playingMethod]);settingsPanel.setVisibility(View.GONE);settingsToggle.setText("Настройки подключения ▾");break;
     case MediaPlayer.Event.EncounteredError:
-     playing=false;connecting=false;recording=false;pending=false;recordEpoch++;
-     say(archivePlayback?"Не удалось открыть запись":"Не удалось подключиться. Проверьте права, адрес или выберите другой метод.");break;
+     boolean interrupted=recording||pending;playing=false;connecting=false;recording=false;pending=false;recordEpoch++;
+     say(interrupted?"Поток прерван. Проверьте сохранённый фрагмент в истории.":archivePlayback?"Не удалось открыть запись":"Не удалось подключиться. Проверьте права, адрес или выберите другой метод.");break;
     case MediaPlayer.Event.EndReached:case MediaPlayer.Event.Stopped:
      playing=false;connecting=false;recording=false;pending=false;recordEpoch++;say("Видео отключено");break;
     case 0x11e:
-     try{recording=Boolean.TRUE.equals(e.getClass().getMethod("getRecording").invoke(e));pending=false;recordEpoch++;say(recording?"● Идёт запись":"Запись завершена. Проверьте историю.");}catch(Exception ex){say("Нет подтверждения записи");}
+     try{boolean was=recording;recording=Boolean.TRUE.equals(e.getClass().getMethod("getRecording").invoke(e));pending=false;recordEpoch++;if(recording&&!was)recordStarted=SystemClock.elapsedRealtime();if(!recording)activeRecordingDir=null;say(recording?"● Идёт запись":"Запись завершена. Проверьте историю.");}catch(Exception ex){say("Нет подтверждения записи");}
      break;
     default:break;
    }refresh();
@@ -124,7 +136,7 @@ public final class MainActivity extends Activity {
   if(recording||pending||connecting)return;
   try{
    URI u=validateAddress();String n=cameraName.getText().toString().trim();if(n.isEmpty())n="Камера "+(cameras.size()+1);
-   Camera c=new Camera(n,u.toASCIIString(),method.getSelectedItemPosition());c.user=user.getText().toString();c.password=pass.getText().toString();
+   cameraName.setText(n);Camera c=new Camera(n,u.toASCIIString(),method.getSelectedItemPosition());c.user=user.getText().toString();c.password=pass.getText().toString();
    int index=-1;for(int i=0;i<cameras.size();i++)if(cameras.get(i).address.equals(c.address)&&cameras.get(i).name.equals(c.name)){index=i;break;}
    if(index<0){cameras.add(c);selected=cameras.size()-1;}else{cameras.set(index,c);selected=index;}
    persistProfiles();say(u.getRawQuery()==null?"Камера сохранена; пароли только в памяти":"Камера добавлена только на текущий сеанс (адрес содержит параметры)");refresh();
@@ -136,7 +148,7 @@ public final class MainActivity extends Activity {
   String[] names=new String[cameras.size()];for(int i=0;i<names.length;i++)names[i]=cameras.get(i).name;
   new AlertDialog.Builder(this).setTitle("Камеры").setItems(names,(d,i)->select(i)).setNegativeButton("Закрыть",null).show();
  }
- private void move(int delta){if(recording||pending||connecting||cameras.isEmpty())return;select(selected<0?0:(selected+delta+cameras.size())%cameras.size());}
+ private void move(int delta){if(recording||pending||connecting||cameras.isEmpty())return;int base=liveCamera>=0?liveCamera:selected;select(base<0?0:(base+delta+cameras.size())%cameras.size());}
  private void select(int i){
   if(recording||pending||connecting||i<0||i>=cameras.size())return;
   stopStream();selected=i;Camera c=cameras.get(i);cameraName.setText(c.name);url.setText(c.address);method.setSelection(c.method);user.setText(c.user);pass.setText(c.password);
@@ -146,9 +158,10 @@ public final class MainActivity extends Activity {
  private EditText field(LinearLayout l,String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setSaveEnabled(false);l.addView(e);return e;}
  private void say(String s){status.setText(s);}
  private void refresh(){
-  connect.setEnabled(player!=null&&!recording&&!pending&&!connecting);stop.setEnabled(player!=null);
+  connect.setEnabled(vlc!=null&&!recording&&!pending&&!connecting);stop.setEnabled(player!=null);
   boolean change=!recording&&!pending&&!connecting;previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);
   record.setEnabled(player!=null&&playing&&!pending&&!archivePlayback);record.setText(pending?"Запись: ожидание":recording?"■ Остановить запись":"● Запись");
+  url.setEnabled(change);user.setEnabled(change);pass.setEnabled(change);cameraName.setEnabled(change);
   archive.setEnabled(!recording&&!pending&&!exporting);
  }
  private void discover(){
@@ -161,7 +174,7 @@ public final class MainActivity extends Activity {
   });
  }
  private void start(){
-  if(player==null||pending||recording||connecting)return;
+  if(vlc==null||pending||recording||connecting)return;
   try{
    URI u=validateAddress();
    updateNetwork();
@@ -169,7 +182,7 @@ public final class MainActivity extends Activity {
    if(name.isEmpty()&&!pw.isEmpty())throw new IllegalArgumentException();
    String address=u.toASCIIString();
    if(!name.isEmpty()){int i=address.indexOf("://")+3;address=address.substring(0,i)+Uri.encode(name)+":"+Uri.encode(pw)+"@"+address.substring(i);}
-   newPlayer();playing=false;archivePlayback=false;connecting=true;
+   newPlayer();playing=false;archivePlayback=false;connecting=true;playingMethod=method.getSelectedItemPosition();
    liveCamera=-1;for(int i=0;i<cameras.size();i++){Camera c=cameras.get(i);if(c.address.equals(u.toASCIIString())&&c.name.equals(cameraName.getText().toString().trim())){liveCamera=i;selected=i;c.user=name;c.password=pw;break;}}
    cameraLabel.setText(cameraName.getText().toString().trim().isEmpty()?"Камера":cameraName.getText().toString().trim());
    Media media=new Media(vlc,Uri.parse(address));
@@ -177,7 +190,7 @@ public final class MainActivity extends Activity {
    try{player.setMedia(media);}finally{media.release();}
    player.play();say("Подключение: "+METHODS[method.getSelectedItemPosition()]);refresh();
    int attempt=session;status.postDelayed(()->{if(!closed&&attempt==session&&connecting){stopStream();say("Истекло время подключения. Попробуйте другой метод.");}},15000);
-  }catch(Exception e){connecting=false;say("Укажите корректный адрес и учётные данные");refresh();}
+  }catch(Exception e){stopStream();say("Не удалось открыть поток. Проверьте адрес и учётные данные");refresh();}
  }
  private boolean commandRecord(String dir,boolean enable)throws Exception{
   try{return Boolean.TRUE.equals(player.getClass().getMethod("record",String.class).invoke(player,new Object[]{enable?dir:null}));}
@@ -185,20 +198,20 @@ public final class MainActivity extends Activity {
  }
  private File root(){return new File(getFilesDir(),"recordings");}
  private void toggleRecord(){
-  if(!playing||pending||archivePlayback)return;
+  if(player==null||!playing||pending||archivePlayback)return;
   boolean start=!recording;String dir=null;
-  if(start){String label=cameraLabel.getText().toString().replaceAll("[^\\p{L}\\p{N} _.-]","_");if(label.length()>45)label=label.substring(0,45);File f=new File(root(),new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+"-"+UUID.randomUUID().toString().substring(0,8)+"-"+label);if(!f.mkdirs()||f.getUsableSpace()<100*1024*1024L){say("Нет места или не создана папка");return;}dir=f.getAbsolutePath();}
+  if(start){String label=cameraLabel.getText().toString().replaceAll("[^\\p{L}\\p{N} _.-]","_");if(label.length()>45)label=label.substring(0,45);File f=new File(root(),new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+"-"+UUID.randomUUID().toString().substring(0,8)+"-"+label);if(!f.mkdirs()||f.getUsableSpace()<100*1024*1024L){say("Нет места или не создана папка");return;}dir=f.getAbsolutePath();activeRecordingDir=f;}
   try{
    pending=true;int epoch=++recordEpoch;
-   if(!commandRecord(dir,start)){pending=false;say("Команда записи отклонена");refresh();return;}
+   if(!commandRecord(dir,start)){pending=false;if(start)activeRecordingDir=null;say("Команда записи отклонена");refresh();return;}
    say(start?"Запуск записи…":"Завершение записи…");refresh();
    status.postDelayed(()->{if(!closed&&pending&&epoch==recordEpoch){stopStream();say("Нет подтверждения записи. Проверьте архив.");}},5000);
   }catch(Exception e){pending=false;say("Запись не поддерживается");refresh();}
  }
  private void stopStream(){
   recordEpoch++;
-  if(player!=null){if(recording||pending)try{commandRecord(null,false);}catch(Exception ignored){}player.stop();}
-  playing=false;connecting=false;archivePlayback=false;recording=false;pending=false;say("Видео отключено");refresh();
+  if(player!=null){if(recording||pending)try{commandRecord(null,false);}catch(Exception ignored){}try{releasePlayer();}catch(RuntimeException ignored){}}
+  activeRecordingDir=null;liveCamera=-1;playing=false;connecting=false;archivePlayback=false;recording=false;pending=false;say("Видео отключено");refresh();
  }
  private void showArchive(){
   if(recording||pending||exporting)return;
@@ -206,13 +219,13 @@ public final class MainActivity extends Activity {
   if(dirs!=null)for(File d:dirs){File[] ff=d.listFiles();if(ff!=null)for(File f:ff)if(f.isFile()&&f.length()>0)files.add(f);}
   files.sort((a,b)->Long.compare(b.lastModified(),a.lastModified()));
   if(files.isEmpty()){say("Архив пуст");return;}
-  String[] names=new String[files.size()];for(int i=0;i<names.length;i++)names[i]=files.get(i).getParentFile().getName()+" / "+files.get(i).getName();
+  String[] names=new String[files.size()];for(int i=0;i<names.length;i++)names[i]=files.get(i).getParentFile().getName()+"\n"+files.get(i).getName()+" • "+String.format(Locale.US,"%.1f MB",files.get(i).length()/1048576.0);
   new AlertDialog.Builder(this).setTitle("История записей").setItems(names,(d,n)->{
    File f=files.get(n);new AlertDialog.Builder(this).setTitle(f.getParentFile().getName()).setItems(new String[]{"Воспроизвести","Экспортировать"},(a,k)->{if(k==0)playArchive(f);else{exportFile=f;Intent in=new Intent(Intent.ACTION_CREATE_DOCUMENT);in.setType("video/*");in.addCategory(Intent.CATEGORY_OPENABLE);in.putExtra(Intent.EXTRA_TITLE,exportFile.getName());startActivityForResult(in,50);}}).setNegativeButton("Закрыть",null).show();
   }).setNegativeButton("Закрыть",null).show();
  }
  private void playArchive(File f){
-  if(recording||pending||player==null)return;
+  if(recording||pending||vlc==null)return;
   try{newPlayer();archivePlayback=true;playing=false;connecting=false;cameraLabel.setText("Архив: "+f.getParentFile().getName());Media m=new Media(vlc,Uri.fromFile(f));m.addOption(":no-audio");try{player.setMedia(m);}finally{m.release();}player.play();say("Открытие записи");refresh();}catch(Exception e){say("Ошибка воспроизведения");}
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
@@ -224,8 +237,8 @@ public final class MainActivity extends Activity {
    if(out==null)throw new IOException();byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);out.flush();ok=true;
   }catch(Exception ignored){}boolean success=ok;runOnUiThread(()->{if(!closed){exporting=false;say(success?"Запись экспортирована":"Ошибка экспорта, оригинал сохранён");refresh();}});});
  }
- @Override protected void onStart(){super.onStart();active=true;if(find!=null)find.setEnabled(true);updateNetwork();}
+ @Override protected void onStart(){super.onStart();active=true;if(find!=null)find.setEnabled(true);updateNetwork();main.removeCallbacks(monitor);main.post(monitor);}
  @Override protected void onResume(){super.onResume();updateNetwork();}
- @Override protected void onStop(){active=false;stopStream();super.onStop();}
- @Override protected void onDestroy(){closed=true;io.shutdownNow();if(player!=null){player.setEventListener(null);player.detachViews();player.release();}if(vlc!=null)vlc.release();super.onDestroy();}
+ @Override protected void onStop(){active=false;main.removeCallbacks(monitor);stopStream();super.onStop();}
+ @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);io.shutdownNow();try{releasePlayer();}finally{if(vlc!=null)vlc.release();}super.onDestroy();}
 }
