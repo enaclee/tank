@@ -29,7 +29,8 @@ public final class MainActivity extends Activity {
  private final ExecutorService io=Executors.newSingleThreadExecutor();
  private LibVLC vlc; private MediaPlayer player;
  private EditText url,user,pass,cameraName; private TextView status, cameraLabel;
- private Spinner method; private Button previous,next,saveCamera,chooseCamera;
+ private Spinner method; private Button previous,next,saveCamera,chooseCamera,quickConnect;
+ private CheckBox rememberCredential;
  private final ArrayList<Camera> cameras=new ArrayList<>(); private int selected=-1, liveCamera=-1, session=0; private boolean archivePlayback, connecting;
  private VLCVideoLayout video;
  private static final String[] METHODS={"RTSP / TCP","RTSP / UDP","HTTP(S) / HLS / MJPEG","HTTPS / видеошлюз NVR"};
@@ -39,14 +40,14 @@ public final class MainActivity extends Activity {
  private long recordStarted; private File activeRecordingDir;
  private int playingMethod;
  private final Runnable monitor=new Runnable(){public void run(){if(closed||!active)return;if(recording){long sec=(SystemClock.elapsedRealtime()-recordStarted)/1000;record.setText(String.format(Locale.US,"■ %02d:%02d",sec/60,sec%60));if(activeRecordingDir!=null&&activeRecordingDir.getUsableSpace()<128L*1024*1024){toggleRecord();say("Мало свободного места: завершаем запись");}}main.postDelayed(this,1000);}};
- private static final class Camera { String name,address,user="",password=""; int method; Camera(String n,String a,int m){name=n;address=a;method=m;} }
+ private static final class Camera { String name,address,user="",password=""; boolean remember; int method; Camera(String n,String a,int m){name=n;address=a;method=m;} }
  private Button find,connect,record,stop,archive;
  private boolean playing,recording,pending,active,closed,exporting;
  private File exportFile; private int recordEpoch;
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(16,12,16,12);root.setBackgroundColor(Color.rgb(15,17,20));
+  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(16,12,16,12);root.setBackgroundColor(Color.rgb(15,17,20));
   TextView title=new TextView(this);title.setText("Foam Camera");title.setTextSize(24);root.addView(title);
   status=new TextView(this);status.setText("Подключите разрешённый видеопоток");root.addView(status);
   networkState=new TextView(this);networkState.setTextSize(12);root.addView(networkState);
@@ -57,19 +58,21 @@ public final class MainActivity extends Activity {
   int arrowWidth=(int)(48*getResources().getDisplayMetrics().density);
   frame.addView(previous,new FrameLayout.LayoutParams(arrowWidth,-2,Gravity.START|Gravity.CENTER_VERTICAL));frame.addView(next,new FrameLayout.LayoutParams(arrowWidth,-2,Gravity.END|Gravity.CENTER_VERTICAL));
   root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
-  LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(0);root.addView(bottom);
+  LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.HORIZONTAL);root.addView(bottom);
   record=new Button(this);record.setAllCaps(false);record.setText("● Запись");record.setOnClickListener(v->toggleRecord());bottom.addView(record,new LinearLayout.LayoutParams(0,-2,1));
   archive=new Button(this);archive.setAllCaps(false);archive.setText("История");archive.setOnClickListener(v->showArchive());bottom.addView(archive,new LinearLayout.LayoutParams(0,-2,1));
   settingsToggle=button(root,"Настройки подключения ▾",()->{boolean show=settingsPanel.getVisibility()!=View.VISIBLE;settingsPanel.setVisibility(show?View.VISIBLE:View.GONE);settingsToggle.setText(show?"Настройки подключения ▴":"Настройки подключения ▾");});
-  settingsPanel=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(1);settingsPanel.addView(controls);root.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));settingsToggle.setText("Настройки подключения ▴");
+  settingsPanel=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);settingsPanel.addView(controls);root.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));settingsToggle.setText("Настройки подключения ▴");
   find=button(controls,"Найти ONVIF в Wi-Fi",()->new AlertDialog.Builder(this).setTitle("Разрешённая сеть").setMessage("Выполнить стандартный локальный поиск ONVIF с разрешения администратора?").setNegativeButton("Отмена",null).setPositiveButton("Поиск",(d,w)->discover()).show());
   chooseCamera=button(controls,"Список камер",()->choose());
+  quickConnect=button(controls,"Подключить последнюю сохранённую камеру",()->connectLast());
   button(controls,"Удалённый доступ / VPN",()->remoteHelp());
   cameraName=field(controls,"Название камеры / участка",InputType.TYPE_CLASS_TEXT);
   method=new Spinner(this);ArrayAdapter<String> methods=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,METHODS);methods.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);method.setAdapter(methods);controls.addView(method);
   url=field(controls,"Адрес видеопотока от администратора",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   user=field(controls,"Имя пользователя",InputType.TYPE_CLASS_TEXT);
   pass=field(controls,"Пароль",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  rememberCredential=new CheckBox(this);rememberCredential.setText("Запомнить выданные данные на этом телефоне");rememberCredential.setSaveEnabled(false);controls.addView(rememberCredential);
   connect=button(controls,"Подключиться",()->start());
   saveCamera=button(controls,"Добавить / сохранить камеру",()->saveProfile());
   stop=button(controls,"Отключиться",()->stopStream());
@@ -91,7 +94,7 @@ public final class MainActivity extends Activity {
    if(closed||!active||session!=token)return;
    switch(e.type){
     case MediaPlayer.Event.Playing:
-     playing=true;connecting=false;say(archivePlayback?"Просмотр записи":"Подключено: "+METHODS[playingMethod]);settingsPanel.setVisibility(View.GONE);settingsToggle.setText("Настройки подключения ▾");break;
+     playing=true;connecting=false;if(!archivePlayback&&liveCamera>=0&&liveCamera<cameras.size()){Camera c=cameras.get(liveCamera);try{if(new URI(c.address).getRawQuery()==null)getPreferences(MODE_PRIVATE).edit().putString("lastAddress",c.address).apply();}catch(Exception ignored){}}say(archivePlayback?"Просмотр записи":"Подключено: "+METHODS[playingMethod]);settingsPanel.setVisibility(View.GONE);settingsToggle.setText("Настройки подключения ▾");break;
     case MediaPlayer.Event.EncounteredError:
      boolean interrupted=recording||pending;playing=false;connecting=false;recording=false;pending=false;recordEpoch++;
      say(interrupted?"Поток прерван. Проверьте сохранённый фрагмент в истории.":archivePlayback?"Не удалось открыть запись":"Не удалось подключиться. Проверьте права, адрес или выберите другой метод.");break;
@@ -121,10 +124,24 @@ public final class MainActivity extends Activity {
    .setNegativeButton("Закрыть",null).show();
  }
  private void loadProfiles(){
-  try{JSONArray a=new JSONArray(getPreferences(MODE_PRIVATE).getString("cameras","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);cameras.add(new Camera(o.getString("name"),o.getString("address"),Math.max(0,Math.min(METHODS.length-1,o.getInt("method")))));}}catch(Exception ignored){}
+  try{JSONArray a=new JSONArray(getPreferences(MODE_PRIVATE).getString("cameras","[]"));for(int i=0;i<a.length();i++){
+   JSONObject o=a.getJSONObject(i);Camera c=new Camera(o.getString("name"),o.getString("address"),Math.max(0,Math.min(METHODS.length-1,o.getInt("method"))));
+   String encrypted=o.optString("credential","");
+   if(!encrypted.isEmpty())try{JSONObject secret=new JSONObject(CredentialVault.open(c.address,encrypted));c.user=secret.getString("user");c.password=secret.getString("password");c.remember=true;}catch(Exception ignored){}
+   cameras.add(c);
+  }}catch(Exception ignored){}
  }
- private void persistProfiles(){
-  try{JSONArray a=new JSONArray();for(Camera c:cameras){URI u=new URI(c.address);if(u.getRawQuery()!=null||u.getRawUserInfo()!=null)continue;JSONObject o=new JSONObject();o.put("name",c.name);o.put("address",c.address);o.put("method",c.method);a.put(o);}getPreferences(MODE_PRIVATE).edit().putString("cameras",a.toString()).apply();}catch(Exception ignored){}
+ private void connectLast(){
+  if(cameras.isEmpty()||recording||pending||connecting)return;
+  String last=getPreferences(MODE_PRIVATE).getString("lastAddress","");
+  int i=0;for(int n=0;n<cameras.size();n++)if(cameras.get(n).address.equals(last)){i=n;break;}
+  final int choice=i;new AlertDialog.Builder(this).setTitle("Подключиться").setMessage(cameras.get(choice).name+" — использовать сохранённые настройки?").setPositiveButton("Подключить",(d,k)->select(choice)).setNegativeButton("Отмена",null).show();
+ }
+ private boolean persistProfiles(){
+  try{JSONArray a=new JSONArray();for(Camera c:cameras){URI u=new URI(c.address);if(u.getRawQuery()!=null||u.getRawUserInfo()!=null)continue;JSONObject o=new JSONObject();o.put("name",c.name);o.put("address",c.address);o.put("method",c.method);
+   if(c.remember){JSONObject secret=new JSONObject();secret.put("user",c.user);secret.put("password",c.password);o.put("credential",CredentialVault.seal(c.address,secret.toString()));}
+   a.put(o);
+  }return getPreferences(MODE_PRIVATE).edit().putString("cameras",a.toString()).commit();}catch(Exception e){return false;}
  }
  private URI validateAddress()throws Exception{
   URI u=new URI(url.getText().toString().trim());String scheme=u.getScheme();int m=method.getSelectedItemPosition();
@@ -136,10 +153,10 @@ public final class MainActivity extends Activity {
   if(recording||pending||connecting)return;
   try{
    URI u=validateAddress();String n=cameraName.getText().toString().trim();if(n.isEmpty())n="Камера "+(cameras.size()+1);
-   cameraName.setText(n);Camera c=new Camera(n,u.toASCIIString(),method.getSelectedItemPosition());c.user=user.getText().toString();c.password=pass.getText().toString();
+   cameraName.setText(n);Camera c=new Camera(n,u.toASCIIString(),method.getSelectedItemPosition());c.user=user.getText().toString();c.password=pass.getText().toString();c.remember=rememberCredential.isChecked()&&u.getRawQuery()==null;
    int index=-1;for(int i=0;i<cameras.size();i++)if(cameras.get(i).address.equals(c.address)&&cameras.get(i).name.equals(c.name)){index=i;break;}
    if(index<0){cameras.add(c);selected=cameras.size()-1;}else{cameras.set(index,c);selected=index;}
-   persistProfiles();say(u.getRawQuery()==null?"Камера сохранена; пароли только в памяти":"Камера добавлена только на текущий сеанс (адрес содержит параметры)");refresh();
+   boolean saved=persistProfiles();say(!saved?"Не удалось сохранить настройки; камера доступна в текущем сеансе":u.getRawQuery()!=null?"Камера только на текущий сеанс (адрес содержит параметры)":c.remember?"Камера сохранена; учётные данные зашифрованы":"Камера сохранена; пароль только в памяти");refresh();
   }catch(Exception e){say("Проверьте тип и адрес потока");}
  }
  private void choose(){
@@ -151,15 +168,15 @@ public final class MainActivity extends Activity {
  private void move(int delta){if(recording||pending||connecting||cameras.isEmpty())return;int base=liveCamera>=0?liveCamera:selected;select(base<0?0:(base+delta+cameras.size())%cameras.size());}
  private void select(int i){
   if(recording||pending||connecting||i<0||i>=cameras.size())return;
-  stopStream();selected=i;Camera c=cameras.get(i);cameraName.setText(c.name);url.setText(c.address);method.setSelection(c.method);user.setText(c.user);pass.setText(c.password);
-  cameraLabel.setText(c.name+" • "+(i+1)+"/"+cameras.size());start();
+  stopStream();selected=i;Camera c=cameras.get(i);cameraName.setText(c.name);url.setText(c.address);method.setSelection(c.method);user.setText(c.user);pass.setText(c.password);rememberCredential.setChecked(c.remember);
+  cameraLabel.setText(c.name+" • "+(i+1)+"/"+cameras.size());if(c.remember||!c.user.isEmpty()||!c.password.isEmpty())start();else{settingsPanel.setVisibility(View.VISIBLE);settingsToggle.setText("Настройки подключения ▴");say("Проверьте учётные данные и нажмите Подключиться");refresh();}
  }
  private Button button(LinearLayout l,String text,Runnable action){Button b=new Button(this);b.setAllCaps(false);b.setText(text);l.addView(b);b.setOnClickListener(v->action.run());return b;}
  private EditText field(LinearLayout l,String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setSaveEnabled(false);l.addView(e);return e;}
  private void say(String s){status.setText(s);}
  private void refresh(){
   connect.setEnabled(vlc!=null&&!recording&&!pending&&!connecting);stop.setEnabled(player!=null);
-  boolean change=!recording&&!pending&&!connecting;previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);
+  boolean change=!recording&&!pending&&!connecting;previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);quickConnect.setEnabled(change&&!cameras.isEmpty());rememberCredential.setEnabled(change);
   record.setEnabled(player!=null&&playing&&!pending&&!archivePlayback);record.setText(pending?"Запись: ожидание":recording?"■ Остановить запись":"● Запись");
   url.setEnabled(change);user.setEnabled(change);pass.setEnabled(change);cameraName.setEnabled(change);
   archive.setEnabled(!recording&&!pending&&!exporting);
