@@ -1,8 +1,0 @@
-services:
-  - type: web
-    name: 4bro-duel
-    runtime: node
-    plan: free
-    buildCommand: npm test
-    startCommand: npm start
-    healthCheckPath: /api/health
