@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
  private EditText url,user,pass,cameraName; private TextView status, cameraLabel;
  private Spinner method; private Button previous,next,saveCamera,chooseCamera,quickConnect;
  private CheckBox rememberCredential;
+ private Button onvifMedia; private boolean resolvingMedia;
  private final ArrayList<Camera> cameras=new ArrayList<>(); private int selected=-1, liveCamera=-1, session=0; private boolean archivePlayback, connecting;
  private VLCVideoLayout video;
  private static final String[] METHODS={"RTSP / TCP","RTSP / UDP","HTTP(S) / HLS / MJPEG","HTTPS / видеошлюз NVR"};
@@ -65,6 +66,7 @@ public final class MainActivity extends Activity {
   settingsPanel=new ScrollView(this);LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);settingsPanel.addView(controls);root.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));settingsToggle.setText("Настройки подключения ▴");
   find=button(controls,"Найти ONVIF в Wi-Fi",()->new AlertDialog.Builder(this).setTitle("Разрешённая сеть").setMessage("Выполнить стандартный локальный поиск ONVIF с разрешения администратора?").setNegativeButton("Отмена",null).setPositiveButton("Поиск",(d,w)->discover()).show());
   chooseCamera=button(controls,"Список камер",()->choose());
+  onvifMedia=button(controls,"ONVIF: получить видеопрофиль",()->mediaDialog());
   quickConnect=button(controls,"Подключить последнюю сохранённую камеру",()->connectLast());
   button(controls,"Удалённый доступ / VPN",()->remoteHelp());
   cameraName=field(controls,"Название камеры / участка",InputType.TYPE_CLASS_TEXT);
@@ -106,6 +108,39 @@ public final class MainActivity extends Activity {
     default:break;
    }refresh();
   }));
+ }
+ private void mediaDialog(){
+  if(resolvingMedia||recording||pending||connecting)return;
+  LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
+  EditText endpoint=field(fields,"HTTPS-адрес Media / Media2 от администратора",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+  EditText login=field(fields,"Выданный ONVIF-логин",InputType.TYPE_CLASS_TEXT);
+  EditText secret=field(fields,"Выданный ONVIF-пароль",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  Spinner version=new Spinner(this);ArrayAdapter<String> versions=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Media 1 (Profile S)","Media 2 (Profile T)"});versions.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);version.setAdapter(versions);fields.addView(version);
+  new AlertDialog.Builder(this).setTitle("Разрешённый ONVIF Media endpoint").setMessage("Укажите точный HTTPS-адрес службы и выданную учётную запись. Проверка сертификата обязательна.").setView(fields).setNegativeButton("Отмена",null).setPositiveButton("Получить профили",(d,k)->{
+   String a=endpoint.getText().toString().trim(),u=login.getText().toString(),p=secret.getText().toString();boolean v=version.getSelectedItemPosition()==1;
+   if(u.isEmpty()||p.isEmpty()){say("Нужны выданные ONVIF-данные");return;}
+   resolvingMedia=true;refresh();say("Запрос профилей ONVIF…");
+   io.execute(()->{
+    try{List<OnvifMedia.Profile> profiles=OnvifMedia.profiles(a,u,p,v);runOnUiThread(()->{
+     resolvingMedia=false;if(closed||!active)return;refresh();
+     if(profiles.isEmpty()){say("Нет доступных видеопрофилей");return;}
+     String[] names=new String[profiles.size()];for(int i=0;i<names.length;i++)names[i]=profiles.get(i).name;
+     new AlertDialog.Builder(this).setTitle("Разрешённые профили").setItems(names,(x,n)->resolveProfile(a,u,p,v,profiles.get(n))).setNegativeButton("Закрыть",null).show();
+    });}catch(Exception e){runOnUiThread(()->{resolvingMedia=false;if(!closed&&active){say("ONVIF: не удалось получить профили. Проверьте endpoint, сертификат и права.");refresh();}});}
+   });
+  }).show();
+ }
+ private void resolveProfile(String a,String u,String p,boolean v,OnvifMedia.Profile profile){
+  if(closed||!active||recording||pending||connecting||resolvingMedia)return;
+  resolvingMedia=true;refresh();say("Запрос адреса потока…");
+  io.execute(()->{
+   try{String stream=OnvifMedia.stream(a,u,p,v,profile.token);runOnUiThread(()->{
+    resolvingMedia=false;if(closed||!active)return;refresh();
+    if(recording||pending||connecting)return;
+    cameraName.setText(profile.name);url.setText(stream);method.setSelection(0);user.setText("");pass.setText("");rememberCredential.setChecked(false);
+    settingsPanel.setVisibility(View.VISIBLE);settingsToggle.setText("Настройки подключения ▴");say("Поток получен. Введите выданные данные RTSP и подключитесь.");
+   });}catch(Exception e){runOnUiThread(()->{resolvingMedia=false;if(!closed&&active){say("ONVIF: адрес потока не получен или не прошёл проверку");refresh();}});}
+  });
  }
  private void updateNetwork(){
   if(networkState==null)return;
@@ -175,8 +210,8 @@ public final class MainActivity extends Activity {
  private EditText field(LinearLayout l,String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setSingleLine(true);e.setSaveEnabled(false);l.addView(e);return e;}
  private void say(String s){status.setText(s);}
  private void refresh(){
-  connect.setEnabled(vlc!=null&&!recording&&!pending&&!connecting);stop.setEnabled(player!=null);
-  boolean change=!recording&&!pending&&!connecting;previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);quickConnect.setEnabled(change&&!cameras.isEmpty());rememberCredential.setEnabled(change);
+  connect.setEnabled(vlc!=null&&!recording&&!pending&&!connecting&&!resolvingMedia);stop.setEnabled(player!=null);
+  boolean change=!recording&&!pending&&!connecting&&!resolvingMedia;onvifMedia.setEnabled(change);previous.setEnabled(change&&!cameras.isEmpty());next.setEnabled(change&&!cameras.isEmpty());chooseCamera.setEnabled(change);saveCamera.setEnabled(change);method.setEnabled(change);quickConnect.setEnabled(change&&!cameras.isEmpty());rememberCredential.setEnabled(change);
   record.setEnabled(player!=null&&playing&&!pending&&!archivePlayback);record.setText(pending?"Запись: ожидание":recording?"■ Остановить запись":"● Запись");
   url.setEnabled(change);user.setEnabled(change);pass.setEnabled(change);cameraName.setEnabled(change);
   archive.setEnabled(!recording&&!pending&&!exporting);
