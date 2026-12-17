@@ -1,7 +1,7 @@
 import {createMatch,step,botInput} from './engine.js'
 import {connect} from './net.js'
 import * as art from './stage.js'
-import * as sound from './sound.js'
+import * as sound from "./sound.js?v=2"
 import {hud,installControls} from './controls.js'
 import {icon,tool,brush} from './icons.js'
 import {names,options,choices,setup,help} from './menu.js'
@@ -65,12 +65,13 @@ function back(){
 }
 function pause(){
  if(mode!=='fight'||state.phase==='over')return
+ held=0;commands.push([++seq,0]);commands=commands.slice(-18);remote=0
  modal('pause','Пауза',brush('close','Продолжить','play',true)+brush('help','Управление','controls')+brush('settings','Настройки','settings')+brush('exit','Выйти из боя','exit'))
  sound.scene('pause');send()
 }
 function exit(){
  attempt++;room?.close();room=peer=state=null;side=game=0;ready=false;status=''
- show('home');screen.orientation?.unlock?.()
+ show('home');try{screen.orientation?.unlock?.()}catch{}
 }
 async function full(toggle=false){
  try{
@@ -134,11 +135,12 @@ function validState(s){
  return s&&['intro','fight','round','over'].includes(s.phase)&&Number.isSafeInteger(s.tick)&&
  Array.isArray(s.fighters)&&s.fighters.length===2&&s.fighters.every(f=>f&&validCfg({...f,arena:0,level:0})&&
  ['x','y','t','energy','hp','dir','vx','vy','duration','active'].every(k=>Number.isFinite(f[k])))&&
- Array.isArray(s.wins)&&Array.isArray(s.events)&&Array.isArray(s.shots)&&s.shots.length<32&&s.events.length<=8&&
+ Array.isArray(s.wins)&&s.wins.length===2&&s.wins.every(n=>[0,1,2].includes(n))&&
+ Number.isInteger(s.time)&&Number.isSafeInteger(s.round)&&Array.isArray(s.shots)&&s.shots.every(e=>e&&[0,1,2].includes(e.kind))&&Array.isArray(s.events)&&Array.isArray(s.shots)&&s.shots.length<32&&s.events.length<=8&&
  [...s.shots,...s.events].every(e=>e&&[0,1].includes(e.side)&&Number.isFinite(e.x)&&Number.isFinite(e.y))
 }
 function receive(p){
- if(!room||!validCfg(p.cfg)||!Number.isSafeInteger(p.game)||p.game<game||p.game>game+1||(!side&&p.game!==game))return
+ if(!p||!room||!validCfg(p.cfg)||!Number.isSafeInteger(p.game)||p.game<game||p.game>game+1||(!side&&p.game!==game))return
  latestPeer=performance.now()
  const changed=!peer||JSON.stringify(peer.cfg)!==JSON.stringify(p.cfg)
  peer=p
@@ -168,7 +170,7 @@ function receive(p){
  }
 }
 function tryStart(){
- if(room&&(side||!ready||!peer?.ready||peer.game!==game))return
+ if(room&&(side||!ready||!peer?.ready||peer.game!==game||status==='retrying'))return
  game++;start(createMatch(cfg,room?peer.cfg:bot))
 }
 function start(match){

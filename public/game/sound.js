@@ -291,7 +291,7 @@ export function effect(e) {
       const foot = ['kick', 'fly', 'sweep'].includes(e.move)
       const length = weight ? .39 : e.move === 'thrust' ? .3 : .21
       rush(t, (foot ? 880 : 2580) * pitch, 260, weight ? .43 : .3, length, p, length * .31)
-      if (!foot) tone(t + .03, 1620 * pitch, 490, .044, length, p, .04)
+      if (!foot) tone(t + .03, 1620 * pitch, 490, .044, length, p, sfx, .04)
       break
     }
     case 'throw':
@@ -310,7 +310,7 @@ export function effect(e) {
         for (const d of [0, .035, .12, .23]) rush(t + d, 5400, 190, random(.26, .42), .27, p)
       } else {
         rush(t, 300, 1370, .62, .77, p, .07)
-        tone(t, 195, 55, .28, .58, p, .053)
+        tone(t, 195, 55, .28, .58, p, sfx, .053)
       }
       break
     case 'parry':

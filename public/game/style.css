@@ -96,3 +96,16 @@ h2{font-size:clamp(24px,4.2vh,42px);line-height:1.22}
 @keyframes open{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
+#shade{touch-action:pan-y}
+@media (max-height:500px) and (orientation:landscape){
+ #dialog{padding:16px 27px}
+ #dialog h2{margin-bottom:10px}#dialog .brush{height:43px;margin-top:5px}
+ #dialog .tips{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 17px}
+ .tips div{font-size:13px;gap:6px;min-height:32px}
+ .tips .i{font-size:15px}
+}
+#scene.rotated #dialog{padding:14px 22px;max-height:85vw}
+#scene.rotated #dialog h2{font-size:24px;margin-bottom:8px}
+#scene.rotated #dialog .brush{height:41px;font-size:17px;margin-top:4px}
+#scene.rotated .switch{font-size:16px;padding:8px 0}
+#scene.rotated #dialog .tips{grid-template-columns:1fr 1fr}
