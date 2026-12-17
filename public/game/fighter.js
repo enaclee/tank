@@ -24,10 +24,11 @@ function link(c,a,b,width) {
 }
 
 // Draped hakama, tied shin guards and split-toed boots.
-function leg(c,hero,team,hip,ankle,pitch,lead,extended) {
+function leg(c,hero,team,hip,ankle,pitch,lead,extended,grounded) {
   const scale=[1,.82,1.19,.95][hero]
   const lit=lead?ridge:iron
-  const joint=hinge(hip,ankle,53,51,extended?-.86:-1)
+  const joint=hinge(hip,ankle,53,51,extended?-.86:lead?-1:-.76)
+  if(grounded)joint[1]=Math.min(joint[1],-11)
   link(c,hip,joint,scale)
   fill(c,ink,'M-11 -7 L-4 -16 Q14 -20 31 -15 L42 -16 L39 -13 L53 -10 L58 -4 L56 6 L47 9 L45 14 L34 13 L22 18 L23 15 Q8 21 -10 14 Z')
   fill(c,lit,'M-7 -4 L5 -15 L31 -12 L17 -11 L36 -4 Q16 -9 -7 -4 M3 13 L35 0 L19 10 L24 9 L16 14 M31 11 L47 2 L41 10')
@@ -166,7 +167,6 @@ function shoulder(c,hero,team,anchor,twist) {
   }
   c.restore()
 }
-
 function ronin(c,t,n) {
   c.save()
   c.translate(-9,-16)
@@ -226,7 +226,7 @@ function raven(c,t,n) {
   fill(c,gilt,'M9 3 L16 1 L27 12 L16 4 M5 5 L17 8 L12 10')
   eye(c,t,12,-2)
   c.save()
-  c.translate(-2,-6)
+  c.translate(-2,-8)
   c.rotate(.06+sin(n*.045)*.022)
   fill(c,black,'M-45 0 L-34 -4 L-6 -19 L-5 -22 L4 -22 L7 -19 L38 -3 L44 -2 L41 1 L1 3 L-37 4 Z')
   fill(c,iron,'M-37 -2 L-5 -18 L5 -18 L38 -2 L19 0 L-10 0 Z')
@@ -310,7 +310,6 @@ function collar(c,team,neck,pitch,h) {
   fill(c,team.bright,'M-17 -9 L-9 -8 L-4 -5 L4 -3 L-5 -4 L-14 -7 M9 1 L18 -3 L17 0')
   c.restore()
 }
-
 const lengths=[98,53,142,111]
 function weapon(c,w,t,origin,angle,scale=1) {
   c.save()
@@ -368,10 +367,22 @@ export function drawFighter(c,f,side,frame,opts={}) {
   const speed=hypot(f.vx,f.vy)
   c.save()
   c.translate(f.x,-f.y); c.scale(f.dir,1)
-  if ((tuck>0 || y<70 || f.action==='rise') && f.y<45) {
+  if ((tuck>0 || y<70 || f.action==='rise' || sin(angle)*lengths[w]>gy-19) && f.y<45) {
     c.beginPath(); c.rect(-430,-490,860,492+f.y); c.clip()
   }
-  if(spin) {
+  if(f.action==='roll' && tuck>0) {
+    // Roll about the tucked torso. Its contact point travels from the
+    // shoulder to the hip instead of letting the head pass through the floor.
+    const [cx,cy]=offset(0,-39)
+    const s=sin(spin*rad),cs=cos(spin*rad)
+    const bottom=([u,v],r)=>s*(u-cx)+cs*(v-cy)+r
+    const contact=max(bottom(skull,21),bottom(hip,19),bottom(near,18),bottom(far,16),
+      bottom(back,12),bottom(lead,12),bottom(nearHand,9),bottom(farHand,9),
+      bottom(hinge([x-7,-y],back,53,51,-.76),12),
+      bottom(hinge([x+7,-y],lead,53,51,-1),12))
+    c.translate(cx*(1-tuck),cy-(cy+contact)*tuck)
+    c.rotate(spin*rad);c.translate(-cx,-cy)
+  } else if(spin) {
     c.translate(x,-y); c.rotate(spin*rad); c.translate(-x,y)
   }
   const compact=1-.78*tuck
@@ -387,13 +398,13 @@ export function drawFighter(c,f,side,frame,opts={}) {
     streamer(c,knot,93*compact,1,(14 -speed)*compact,n*.098+1.4,speed,iron,ridge,false)
     dot(c,team.lo,...knot,5); dot(c,gilt,...knot,2.4)
   }
-  leg(c,h,team,[x-7,-y],back,bp,false,false)
+  leg(c,h,team,[x-7,-y],back,bp,false,false,!spin&&!f.y)
   const reaching=cast && f.t>f.active*.55
   if(w===1 && !cast)weapon(c,1,team,farHand,(-39+sin(n*.06)*4)*rad,compact)
   if(highBlade)weapon(c,w,team,grip,angle,compact)
   arm(c,h,team,far,farHand,false,reaching)
   if(single && !reaching)fist(c,farHand,0,team)
-  leg(c,h,team,[x+7,-y],lead,fp,true,anim.knee)
+  leg(c,h,team,[x+7,-y],lead,fp,true,anim.knee,!spin&&!f.y)
   c.save()
   c.translate(...hip); c.rotate(lean)
   torso(c,h,team)
