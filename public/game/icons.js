@@ -1,0 +1,37 @@
+// Hand drawn for the game. Coordinates in a shared 32-unit square.
+const shapes = {
+  duel:'M2 1L8 4 25 22 22 25 4 7ZM17 23L24 16 26 18 19 25ZM23 25L26 22 31 28 28 31ZM30 1L28 7 20 15 17 12 24 4ZM12 17L15 20 10 25 7 22ZM6 18L8 16 15 23 13 25ZM1 28L6 22 9 25 4 31Z',
+  gate:'M1 3Q16 7 31 3L29 8Q16 10 3 8ZM5 9H27V11H5ZM3 14H29V16H3ZM7 10H11L9 29H5ZM21 10H25L27 29H23ZM14 10H18V14H14Z',
+  oni:'M2 3Q6 10 12 8L16 11 20 8Q26 10 30 3Q30 11 26 13L28 15 25 23 21 24 20 28 16 30 12 28 11 24 7 23 4 15 6 13Q2 11 2 3ZM7 13L10 18 15 17ZM25 13L17 17 22 18ZM9 20L11 23 12 21 16 23 20 21 21 23 23 20 19 20 16 21 13 20ZM13 24L16 27 19 24 16 25Z',
+  mask:'M4 3L13 8 16 7 19 8 28 3 26 15 23 23 16 30 9 23 6 15ZM8 12L10 17 15 18ZM24 12L17 18 22 17ZM14 23L16 26 18 23Z',
+  blade:'M29 1Q29 9 14 21L11 18Q24 8 29 1ZM6 16L16 26 14 28 4 18ZM2 27L8 21 11 24 5 30Z',
+  fire:'M14 1Q16 9 9 14L7 9C-4 26 13 30 15 30Q10 25 16 19Q20 21 18 30C30 26 31 15 23 9Q24 14 21 15Q22 6 14 1Z',
+  star:'M16 0L20 12 32 16 20 20 16 32 12 20 0 16 12 12ZM16 13A3 3 0 1 0 16 19A3 3 0 1 0 16 13Z',
+  kick:'M18 2L22 7 15 17 9 23Q7 24 5 23L2 20 6 18 11 12ZM13 17L21 13 30 6 31 9 26 16 17 22 13 30 7 29Z',
+  shield:'M16 2L28 6V14Q27 24 16 30Q5 24 4 14V6ZM16 5V26Q25 21 25 14V8Z',
+  roll:'M4 16A12 12 0 1 1 15 28L16 25A9 9 0 1 0 7 16L12 15 6 23 0 15ZM15 11A3 3 0 1 0 21 11A3 3 0 1 0 15 11ZM11 21Q8 14 15 15L21 17 20 21 15 19 16 23Z',
+  play:'M9 4L28 16 9 28Z',
+  pause:'M7 5H13V27H7ZM19 5H25V27H19Z',
+  check:'M2 16L6 12 13 19 27 5 31 8 13 27Z',
+  exit:'M4 3H18V7H8V25H18V29H4ZM12 14H23V9L31 16 23 23V18H12Z',
+  tip:'M3 22L16 8 29 22 16 17Z',
+  sound:'M3 12H9L16 6V26L9 20H3ZM19 10Q27 16 19 22L18 19Q22 16 18 13ZM23 6Q36 16 23 26L21 23Q31 16 21 9Z',
+  muted:'M2 12H8L15 6V26L8 20H2ZM18 12L20 10 24 14 28 10 30 12 26 16 30 20 28 22 24 18 20 22 18 20 22 16Z',
+  settings:'M13 2H19L20 6 23 7 27 6 30 11 27 14 27 18 30 21 27 26 23 25 20 26 19 30 13 30 12 26 9 25 5 26 2 21 5 18 5 14 2 11 5 6 9 7 12 6ZM16 10A6 6 0 1 0 16 22A6 6 0 1 0 16 10Z',
+}
+const strokes = {
+  close:'M7 7L25 25M25 7L7 25',
+  full:'M12 5H5V12M20 5H27V12M12 27H5V20M20 27H27V20',
+  small:'M5 12H12V5M20 5V12H27M12 27V20H5M27 20H20V27',
+  controls:'M8 8H24C28 8 30 18 30 23Q29 29 21 21H11Q3 29 2 23C2 18 4 8 8 8ZM7 15H13M10 12V18M21 16H21.6M24 13H24.6',
+  copy:'M12 10H27V28H12ZM7 22H5V4H20V6',
+  share:'M12 15L21 10M12 17L21 23M24 4A4 4 0 1 0 24 12A4 4 0 1 0 24 4M24 20A4 4 0 1 0 24 28A4 4 0 1 0 24 20M8 12A4 4 0 1 0 8 20A4 4 0 1 0 8 12',
+  rotate:'M5 15V6H13M5 6L23 24M7 19L13 25Q15 27 17 25L26 16Q28 14 26 12L20 6',
+  map:'M2 25L10 12 13 16 19 5 30 25ZM15 13L19 16 22 13',
+}
+export function icon(name){
+  const stroke=strokes[name]
+  return `<svg aria-hidden="true" viewBox="0 0 32 32" class="i i-${name}"><path ${stroke?'fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"':'fill="currentColor" fill-rule="evenodd"'} d="${stroke||shapes[name]||shapes.duel}"/></svg>`
+}
+export const tool=(name,title,shape=name)=>`<button type="button" class="tool" aria-label="${title}" title="${title}" data-do="${name}">${icon(shape)}</button>`
+export const brush=(name,label,shape,active=false)=>`<button type="button" data-do="${name}" class="brush${active?' hot':''}">${shape?icon(shape):''}<span>${label}</span></button>`

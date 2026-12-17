@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 116" preserveAspectRatio="none">
+<defs><filter id="f" x="-4%" y="-5%" width="108%" height="110%" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency=".041 .6" numOctaves="3" seed="23" result="n"/>
+<feDisplacementMap in="SourceGraphic" in2="n" scale="10" xChannelSelector="R" yChannelSelector="B"/></filter></defs>
+<g fill="white" filter="url(#f)">
+<path d="M37 9L159 10 86 8 301 8 554 5 479 8 618 9 591 13 628 13 613 18 636 17 608 27 626 25 598 32 624 31 605 38 638 37 612 42 633 43 602 52 623 50 579 61 625 57 619 60 634 61 605 68 616 68 591 72 624 71 588 81 613 80 590 86 610 85 579 91 627 88 602 95 548 98 600 100 486 103 580 105 84 108 50 106 21 107 29 103 8 102 25 99 5 99 16 93 9 92 19 89 6 90 23 84 13 82 25 79 15 77 19 72 10 69 18 62 10 60 22 58 13 54 26 49 17 43 22 42 13 39 27 36 18 30 36 27 24 24 40 22 19 20 34 17 19 13 72 13Z"/>
+<path d="M12 9L235 4 131 8ZM89 111L453 108 303 112ZM438 5L615 3 505 6ZM499 92L635 82 580 90ZM6 50L60 30 40 48ZM510 20L630 12 591 20Z"/>
+</g></svg>
